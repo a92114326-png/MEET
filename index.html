@@ -1,0 +1,1421 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>NexusMeet P2P — グループビデオ通話</title>
+  <meta name="description" content="バックエンド不要・URL共有だけで始められるP2P複数人ビデオ・音声通話Webアプリ" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg-canvas: #0B0F17;
+      --bg-surface: #141923;
+      --bg-surface-hover: #1E293B;
+      --border-subtle: rgba(255, 255, 255, 0.1);
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --accent-blue: #2563EB;
+      --accent-blue-hover: #3B82F6;
+      --accent-red: #DC2626;
+      --accent-red-hover: #B91C1C;
+      --accent-emerald: #10B981;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'DM Sans', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+      letter-spacing: 0.01em;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, .font-display {
+      font-family: 'Plus Jakarta Sans', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    button, input {
+      font-family: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--accent-blue-hover);
+      outline-offset: 2px;
+    }
+
+    /* Lobby Layout */
+    #lobby-screen {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .top-header {
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 16px 24px;
+    }
+
+    .top-header-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      font-size: 1.125rem;
+      font-weight: 700;
+      color: #FFFFFF;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .meta-line {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .lobby-main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 20px;
+    }
+
+    .lobby-grid {
+      width: 100%;
+      max-width: 1024px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 32px;
+      align-items: center;
+    }
+
+    @media (min-width: 960px) {
+      .lobby-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 48px;
+      }
+    }
+
+    .kicker {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hero-title {
+      font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+      font-weight: 700;
+      line-height: 1.25;
+      color: #FFFFFF;
+      text-wrap: balance;
+    }
+
+    .hero-desc {
+      margin-top: 16px;
+      font-size: 0.95rem;
+      line-height: 1.65;
+      color: #CBD5E1;
+    }
+
+    .room-badge-box {
+      margin-top: 20px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .room-badge-label {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+
+    .room-badge-id {
+      font-size: 0.875rem;
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .error-box {
+      margin-top: 20px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background-color: rgba(127, 29, 29, 0.45);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #FECACA;
+      font-size: 0.875rem;
+      line-height: 1.5;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .form-group {
+      margin-top: 24px;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #E2E8F0;
+      margin-bottom: 8px;
+    }
+
+    .text-input {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 0.95rem;
+    }
+
+    .text-input::placeholder {
+      color: #64748B;
+    }
+
+    .action-row {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .btn-primary {
+      min-height: 48px;
+      padding: 12px 24px;
+      border-radius: 12px;
+      background-color: var(--accent-blue);
+      color: #FFFFFF;
+      font-size: 0.95rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background-color 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--accent-blue-hover);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      min-height: 48px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: #CBD5E1;
+      font-size: 0.875rem;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .btn-secondary:hover {
+      background-color: var(--bg-surface-hover);
+    }
+
+    .p2p-note {
+      margin-top: 12px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    /* Preview Box */
+    .preview-card {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      width: 100%;
+      border-radius: 16px;
+      overflow: hidden;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .preview-card video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    .avatar-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 20px 20px 48px;
+      text-align: center;
+    }
+
+    .avatar-circle {
+      width: 72px;
+      height: 72px;
+      border-radius: 9999px;
+      background-color: #1E293B;
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.75rem;
+      font-weight: 600;
+      color: #FFFFFF;
+    }
+
+    .scrim {
+      pointer-events: none;
+      position: absolute;
+      inset: auto 0 0 0;
+      height: 80px;
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.3), transparent);
+    }
+
+    .name-badge {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      max-width: calc(100% - 24px);
+      padding: 5px 10px;
+      border-radius: 8px;
+      background-color: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .name-badge span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .preview-toggle-btn {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      min-height: 40px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background-color: rgba(0, 0, 0, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #F1F5F9;
+      font-size: 0.75rem;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Call Room Screen */
+    #call-screen {
+      height: 100dvh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .call-header {
+      flex-shrink: 0;
+      height: 52px;
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .call-header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .invite-banner {
+      flex-shrink: 0;
+      background-color: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 10px 16px;
+    }
+
+    .invite-banner-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .invite-input {
+      flex: 1;
+      min-width: 180px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      color: #E2E8F0;
+      font-size: 0.78rem;
+    }
+
+    .notice-bar {
+      flex-shrink: 0;
+      background-color: rgba(120, 53, 15, 0.55);
+      border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+      color: #FDE68A;
+      padding: 8px 16px;
+      font-size: 0.8rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .video-stage {
+      flex: 1;
+      min-height: 0;
+      padding: 12px;
+    }
+
+    #video-grid {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      display: grid;
+      gap: 12px;
+    }
+
+    .video-tile {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      border-radius: 16px;
+      overflow: hidden;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .video-tile video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .video-tile.is-local video {
+      transform: scaleX(-1);
+    }
+
+    .control-bar {
+      flex-shrink: 0;
+      border-top: 1px solid var(--border-subtle);
+      background-color: rgba(11, 15, 23, 0.95);
+      padding: 10px 12px;
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+    }
+
+    .control-bar-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .ctrl-btn {
+      min-height: 44px;
+      padding: 8px 16px;
+      border-radius: 12px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 0.82rem;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      white-space: nowrap;
+      transition: background-color 0.15s ease;
+    }
+
+    .ctrl-btn:hover {
+      background-color: var(--bg-surface-hover);
+    }
+
+    .ctrl-btn.is-active-danger {
+      background-color: rgba(220, 38, 38, 0.22);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #FECACA;
+    }
+
+    .ctrl-btn.is-copied {
+      background-color: rgba(16, 185, 129, 0.2);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #A7F3D0;
+    }
+
+    .ctrl-btn.btn-end {
+      background-color: var(--accent-red);
+      border-color: transparent;
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+
+    .ctrl-btn.btn-end:hover {
+      background-color: var(--accent-red-hover);
+    }
+
+    @media (max-width: 639px) {
+      .ctrl-label-desktop {
+        display: none;
+      }
+      .ctrl-btn {
+        padding: 8px 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- LOBBY SCREEN -->
+  <div id="lobby-screen">
+    <header class="top-header">
+      <div class="top-header-inner">
+        <a href="./" class="brand font-display">NexusMeet</a>
+        <div class="meta-line">
+          <span>サーバー不要 P2P通話</span>
+          <span aria-hidden="true">·</span>
+          <span>推奨 2〜6人程度</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="lobby-main">
+      <div class="lobby-grid">
+        <section>
+          <div class="kicker">
+            <span id="lobby-role-label">新しい通話ルームをホスト</span>
+            <span aria-hidden="true">·</span>
+            <span>PeerJS WebRTC</span>
+          </div>
+
+          <h1 id="lobby-heading" class="hero-title font-display">
+            URLを共有するだけで、<br />すぐにグループビデオ通話。
+          </h1>
+
+          <p id="lobby-desc" class="hero-desc">
+            アカウント登録やサーバー設定は不要です。ルームを作成すると招待URLが発行され、リンクを開いた相手とブラウザ同士で直接通話できます。
+          </p>
+
+          <div id="guest-room-box" class="room-badge-box hidden">
+            <div style="min-width: 0;">
+              <div class="room-badge-label">参加先ルームID</div>
+              <div id="guest-room-id-text" class="room-badge-id mono"></div>
+            </div>
+          </div>
+
+          <div id="error-box" class="error-box hidden" role="alert">
+            <span id="error-text" style="flex: 1;"></span>
+            <button type="button" id="error-close-btn" style="text-decoration: underline; font-size: 0.78rem;">閉じる</button>
+          </div>
+
+          <form id="lobby-form" class="form-group">
+            <label for="nickname-input" class="form-label">ニックネーム</label>
+            <input
+              id="nickname-input"
+              type="text"
+              maxlength="24"
+              class="text-input"
+              placeholder="未入力の場合は「ゲスト〇〇」"
+            />
+
+            <div class="action-row">
+              <button type="submit" id="primary-action-btn" class="btn-primary">
+                <span id="primary-btn-text">新しい通話ルームを作成</span>
+              </button>
+              <button type="button" id="back-to-host-btn" class="btn-secondary hidden">
+                新規作成へ戻る
+              </button>
+            </div>
+
+            <p class="p2p-note">
+              ※ メッシュ型P2P通信（端末間の直接通信）のため、安定した通話の推奨参加人数は2〜6人程度です。
+            </p>
+          </form>
+        </section>
+
+        <section>
+          <div class="preview-card">
+            <video id="lobby-preview-video" autoplay playsinline muted class="hidden"></video>
+            <div id="lobby-preview-placeholder" class="avatar-placeholder">
+              <div id="lobby-preview-avatar" class="avatar-circle">ゲ</div>
+              <div style="font-size: 0.875rem; color: #CBD5E1; font-weight: 500;">カメラプレビューはオフです</div>
+              <div style="font-size: 0.75rem; color: #94A3B8; max-width: 260px;">
+                入室ボタンを押すとカメラ・マイクの許可が求められます。事前に確認することもできます。
+              </div>
+            </div>
+            <div class="scrim" aria-hidden="true"></div>
+            <div class="name-badge">
+              <span id="lobby-preview-name">ゲスト (あなた)</span>
+            </div>
+            <button type="button" id="preview-toggle-btn" class="preview-toggle-btn">
+              カメラをテスト
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- CALL ROOM SCREEN -->
+  <div id="call-screen" class="hidden">
+    <header class="call-header">
+      <div class="call-header-left">
+        <span class="brand font-display">NexusMeet</span>
+        <span style="color: #475569;" aria-hidden="true">·</span>
+        <div class="meta-line mono">
+          <span id="participant-count-text">参加者 1名</span>
+          <span aria-hidden="true">·</span>
+          <span id="call-timer-text">00:00</span>
+        </div>
+      </div>
+      <div class="meta-line">
+        <span style="display: none;" id="p2p-header-hint">P2P推奨: 2〜6人程度</span>
+        <button type="button" id="reopen-invite-btn" class="btn-secondary hidden" style="min-height: 36px; padding: 6px 12px; font-size: 0.75rem;">
+          招待URL
+        </button>
+      </div>
+    </header>
+
+    <div id="invite-banner" class="invite-banner hidden">
+      <div class="invite-banner-inner">
+        <span style="font-size: 0.82rem; font-weight: 500; white-space: nowrap;">招待URLを共有して参加者を待ちましょう</span>
+        <input type="text" id="invite-url-input" class="invite-input mono" readonly aria-label="招待URL" />
+        <button type="button" id="banner-copy-btn" class="btn-primary" style="min-height: 36px; padding: 6px 14px; font-size: 0.78rem;">
+          URLをコピー
+        </button>
+        <button type="button" id="banner-close-btn" aria-label="招待URLパネルを閉じる" style="padding: 6px; color: #94A3B8;">✕</button>
+      </div>
+    </div>
+
+    <div id="notice-bar" class="notice-bar hidden" role="status">
+      <span id="notice-text"></span>
+      <button type="button" id="notice-close-btn" aria-label="通知を閉じる">✕</button>
+    </div>
+
+    <main class="video-stage">
+      <div id="video-grid"></div>
+    </main>
+
+    <footer class="control-bar">
+      <div class="control-bar-inner">
+        <button type="button" id="mute-btn" class="ctrl-btn" aria-pressed="false" aria-label="マイクをミュート">
+          <span id="mute-btn-icon" aria-hidden="true">🎤</span>
+          <span id="mute-btn-label" class="ctrl-label-desktop">ミュート</span>
+        </button>
+        <button type="button" id="camera-btn" class="ctrl-btn" aria-pressed="false" aria-label="カメラをオフにする">
+          <span id="camera-btn-icon" aria-hidden="true">📷</span>
+          <span id="camera-btn-label" class="ctrl-label-desktop">カメラOFF</span>
+        </button>
+        <button type="button" id="footer-copy-btn" class="ctrl-btn" aria-label="招待URLをコピー">
+          <span aria-hidden="true">🔗</span>
+          <span id="footer-copy-label">招待URLをコピー</span>
+        </button>
+        <button type="button" id="leave-btn" class="ctrl-btn btn-end" aria-label="通話を終了して退出">
+          <span>通話終了</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const ICE_SERVERS = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun3.l.google.com:19302' },
+        { urls: 'stun:stun4.l.google.com:19302' }
+      ];
+
+      const defaultGuestName = 'ゲスト' + (Math.floor(Math.random() * 90) + 10);
+      const urlParams = new URLSearchParams(window.location.search);
+      let targetRoomId = (urlParams.get('room') || '').trim() || null;
+
+      let peer = null;
+      let localStream = null;
+      let previewStream = null;
+      let myPeerId = '';
+      let myName = defaultGuestName;
+      let isHost = !targetRoomId;
+      let inviteUrl = '';
+      let isMuted = false;
+      let isCameraOff = false;
+      let isConnecting = false;
+      let timerInterval = null;
+      let elapsedSeconds = 0;
+      let joinTimeout = null;
+
+      let hostConn = null;
+      const members = new Map();
+      const activeCalls = new Map();
+      const participants = new Map();
+      const iceTimers = new Map();
+
+      const lobbyScreen = document.getElementById('lobby-screen');
+      const callScreen = document.getElementById('call-screen');
+      const lobbyRoleLabel = document.getElementById('lobby-role-label');
+      const lobbyHeading = document.getElementById('lobby-heading');
+      const lobbyDesc = document.getElementById('lobby-desc');
+      const guestRoomBox = document.getElementById('guest-room-box');
+      const guestRoomIdText = document.getElementById('guest-room-id-text');
+      const errorBox = document.getElementById('error-box');
+      const errorText = document.getElementById('error-text');
+      const errorCloseBtn = document.getElementById('error-close-btn');
+      const lobbyForm = document.getElementById('lobby-form');
+      const nicknameInput = document.getElementById('nickname-input');
+      const primaryActionBtn = document.getElementById('primary-action-btn');
+      const primaryBtnText = document.getElementById('primary-btn-text');
+      const backToHostBtn = document.getElementById('back-to-host-btn');
+      const lobbyPreviewVideo = document.getElementById('lobby-preview-video');
+      const lobbyPreviewPlaceholder = document.getElementById('lobby-preview-placeholder');
+      const lobbyPreviewAvatar = document.getElementById('lobby-preview-avatar');
+      const lobbyPreviewName = document.getElementById('lobby-preview-name');
+      const previewToggleBtn = document.getElementById('preview-toggle-btn');
+
+      const participantCountText = document.getElementById('participant-count-text');
+      const callTimerText = document.getElementById('call-timer-text');
+      const inviteBanner = document.getElementById('invite-banner');
+      const reopenInviteBtn = document.getElementById('reopen-invite-btn');
+      const inviteUrlInput = document.getElementById('invite-url-input');
+      const bannerCopyBtn = document.getElementById('banner-copy-btn');
+      const bannerCloseBtn = document.getElementById('banner-close-btn');
+      const noticeBar = document.getElementById('notice-bar');
+      const noticeText = document.getElementById('notice-text');
+      const noticeCloseBtn = document.getElementById('notice-close-btn');
+      const videoGrid = document.getElementById('video-grid');
+
+      const muteBtn = document.getElementById('mute-btn');
+      const muteBtnLabel = document.getElementById('mute-btn-label');
+      const cameraBtn = document.getElementById('camera-btn');
+      const cameraBtnLabel = document.getElementById('camera-btn-label');
+      const footerCopyBtn = document.getElementById('footer-copy-btn');
+      const footerCopyLabel = document.getElementById('footer-copy-label');
+      const leaveBtn = document.getElementById('leave-btn');
+
+      function sanitizeName(raw) {
+        const trimmed = String(raw || '').trim();
+        if (!trimmed) return defaultGuestName;
+        return Array.from(trimmed).slice(0, 24).join('');
+      }
+
+      function showError(msg) {
+        errorText.textContent = msg;
+        errorBox.classList.remove('hidden');
+      }
+
+      function hideError() {
+        errorBox.classList.add('hidden');
+        errorText.textContent = '';
+      }
+
+      function showNotice(msg) {
+        noticeText.textContent = msg;
+        noticeBar.classList.remove('hidden');
+      }
+
+      function mapMediaError(err) {
+        const name = err && err.name ? err.name : '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          return 'カメラまたはマイクの使用権限が拒否されました。ブラウザの設定から許可に変更して再試行してください。';
+        }
+        if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          return '使用可能なカメラまたはマイクが見つかりませんでした。デバイス接続を確認してください。';
+        }
+        if (name === 'NotReadableError' || name === 'TrackStartError') {
+          return 'カメラ・マイクが他のアプリで使用中です。他のアプリを閉じて再試行してください。';
+        }
+        if (name === 'SecurityError') {
+          return 'HTTPS環境でないためカメラ・マイクを利用できません。HTTPSでアクセスしてください。';
+        }
+        return 'カメラ・マイクの起動に失敗しました。権限設定と接続を確認してください。';
+      }
+
+      function mapPeerError(type) {
+        if (type === 'peer-unavailable') {
+          return '指定された通話ルームが見つかりません。ホストが既に退出したか、招待URLが誤っている可能性があります。';
+        }
+        if (type === 'network' || type === 'socket-error' || type === 'socket-closed') {
+          return 'シグナリングサーバーとの通信に失敗しました。ネットワーク接続を確認してください。';
+        }
+        if (type === 'browser-incompatible') {
+          return 'お使いのブラウザはWebRTC通話に対応していません。最新のChrome・Safari・Edgeをご利用ください。';
+        }
+        return '通話接続中にエラーが発生しました。時間をおいて再試行してください。';
+      }
+
+      function updateLobbyUI() {
+        nicknameInput.placeholder = '未入力の場合は「' + defaultGuestName + '」';
+        const currentName = sanitizeName(nicknameInput.value);
+        lobbyPreviewAvatar.textContent = Array.from(currentName)[0] || 'ゲ';
+        lobbyPreviewName.textContent = currentName + ' (あなた)';
+
+        if (targetRoomId) {
+          lobbyRoleLabel.textContent = '招待された通話ルームに参加';
+          lobbyHeading.textContent = '通話ルームへ参加する準備が整いました。';
+          lobbyDesc.textContent = 'ニックネームを入力し、カメラ・マイクを許可して入室してください。';
+          guestRoomBox.classList.remove('hidden');
+          guestRoomIdText.textContent = targetRoomId;
+          primaryBtnText.textContent = isConnecting
+            ? 'ルームに接続中...'
+            : 'ルームに参加する（カメラ・マイクをオン）';
+          backToHostBtn.classList.remove('hidden');
+        } else {
+          lobbyRoleLabel.textContent = '新しい通話ルームをホスト';
+          lobbyHeading.innerHTML = 'URLを共有するだけで、<br />すぐにグループビデオ通話。';
+          lobbyDesc.textContent = 'アカウント登録やサーバー設定は不要です。ルームを作成すると招待URLが発行され、リンクを開いた相手とブラウザ同士で直接通話できます。';
+          guestRoomBox.classList.add('hidden');
+          primaryBtnText.textContent = isConnecting
+            ? 'ルームを作成中...'
+            : '新しい通話ルームを作成';
+          backToHostBtn.classList.add('hidden');
+        }
+        primaryActionBtn.disabled = isConnecting;
+      }
+
+      function stopPreviewStream() {
+        if (previewStream) {
+          previewStream.getTracks().forEach(function (t) { t.stop(); });
+          previewStream = null;
+        }
+        lobbyPreviewVideo.srcObject = null;
+        lobbyPreviewVideo.classList.add('hidden');
+        lobbyPreviewPlaceholder.classList.remove('hidden');
+        previewToggleBtn.textContent = 'カメラをテスト';
+      }
+
+      function updateGridLayout() {
+        const count = Math.max(1, participants.size);
+        const isMobile = window.innerWidth < 768;
+        let cols = 1;
+        let rows = 1;
+
+        if (isMobile) {
+          if (count === 1) { cols = 1; rows = 1; }
+          else if (count === 2) { cols = 1; rows = 2; }
+          else if (count <= 4) { cols = 2; rows = 2; }
+          else if (count <= 6) { cols = 2; rows = 3; }
+          else { cols = 2; rows = Math.ceil(count / 2); }
+        } else {
+          if (count === 1) { cols = 1; rows = 1; }
+          else if (count === 2) { cols = 2; rows = 1; }
+          else if (count <= 4) { cols = 2; rows = 2; }
+          else if (count <= 6) { cols = 3; rows = 2; }
+          else if (count <= 9) { cols = 3; rows = 3; }
+          else { cols = 4; rows = Math.ceil(count / 4); }
+        }
+
+        videoGrid.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+        videoGrid.style.gridTemplateRows = 'repeat(' + rows + ', minmax(0, 1fr))';
+        participantCountText.textContent = '参加者 ' + participants.size + '名';
+      }
+
+      function renderParticipantTile(p) {
+        let tile = document.getElementById('tile-' + p.peerId);
+        if (!tile) {
+          tile = document.createElement('div');
+          tile.id = 'tile-' + p.peerId;
+          tile.className = 'video-tile' + (p.isLocal ? ' is-local' : '');
+
+          const video = document.createElement('video');
+          video.autoplay = true;
+          video.playsInline = true;
+          video.muted = !!p.isLocal;
+
+          const avatarDiv = document.createElement('div');
+          avatarDiv.className = 'avatar-placeholder';
+          avatarDiv.style.position = 'absolute';
+          avatarDiv.style.inset = '0';
+          avatarDiv.style.backgroundColor = '#141923';
+
+          const circle = document.createElement('div');
+          circle.className = 'avatar-circle';
+          const offText = document.createElement('div');
+          offText.style.fontSize = '0.75rem';
+          offText.style.color = '#94A3B8';
+          offText.textContent = 'カメラOFF';
+          avatarDiv.appendChild(circle);
+          avatarDiv.appendChild(offText);
+
+          const scrim = document.createElement('div');
+          scrim.className = 'scrim';
+          scrim.setAttribute('aria-hidden', 'true');
+
+          const badge = document.createElement('div');
+          badge.className = 'name-badge';
+          const muteIcon = document.createElement('span');
+          muteIcon.className = 'tile-mute-icon hidden';
+          muteIcon.textContent = '🔇';
+          const nameSpan = document.createElement('span');
+          nameSpan.className = 'tile-name-text';
+          badge.appendChild(muteIcon);
+          badge.appendChild(nameSpan);
+
+          tile.appendChild(video);
+          tile.appendChild(avatarDiv);
+          tile.appendChild(scrim);
+          tile.appendChild(badge);
+          videoGrid.appendChild(tile);
+        }
+
+        const videoEl = tile.querySelector('video');
+        const avatarEl = tile.querySelector('.avatar-placeholder');
+        const circleEl = tile.querySelector('.avatar-circle');
+        const muteEl = tile.querySelector('.tile-mute-icon');
+        const nameEl = tile.querySelector('.tile-name-text');
+
+        if (p.stream && videoEl.srcObject !== p.stream) {
+          videoEl.srcObject = p.stream;
+          videoEl.play().catch(function () {});
+        }
+
+        const showOff = !!p.videoOff || !p.stream;
+        videoEl.style.opacity = showOff ? '0' : '1';
+        avatarEl.classList.toggle('hidden', !showOff);
+        circleEl.textContent = Array.from(p.name)[0] || 'G';
+        muteEl.classList.toggle('hidden', !p.audioMuted);
+        nameEl.textContent = p.name + (p.isLocal ? ' (あなた)' : '');
+
+        updateGridLayout();
+      }
+
+      function removePeer(peerId) {
+        if (iceTimers.has(peerId)) {
+          clearTimeout(iceTimers.get(peerId));
+          iceTimers.delete(peerId);
+        }
+
+        const call = activeCalls.get(peerId);
+        if (call) {
+          activeCalls.delete(peerId);
+          try { call.close(); } catch (e) {}
+        }
+
+        if (isHost && members.has(peerId)) {
+          const m = members.get(peerId);
+          members.delete(peerId);
+          if (m && m.conn) {
+            try { m.conn.close(); } catch (e) {}
+          }
+          members.forEach(function (other) {
+            if (other.conn && other.conn.open) {
+              try { other.conn.send({ type: 'member-left', peerId: peerId }); } catch (e) {}
+            }
+          });
+        }
+
+        participants.delete(peerId);
+        const tile = document.getElementById('tile-' + peerId);
+        if (tile) tile.remove();
+        updateGridLayout();
+      }
+
+      function attachCallHandlers(call, peerName) {
+        const targetId = call.peer;
+        const prev = activeCalls.get(targetId);
+        if (prev && prev !== call) {
+          try { prev.close(); } catch (e) {}
+        }
+        activeCalls.set(targetId, call);
+
+        call.on('stream', function (remoteStream) {
+          if (iceTimers.has(targetId)) {
+            clearTimeout(iceTimers.get(targetId));
+            iceTimers.delete(targetId);
+          }
+          const existing = participants.get(targetId) || {
+            peerId: targetId,
+            name: peerName || '参加者',
+            stream: null,
+            isLocal: false,
+            audioMuted: false,
+            videoOff: false
+          };
+          existing.name = peerName || existing.name;
+          existing.stream = remoteStream;
+          participants.set(targetId, existing);
+          renderParticipantTile(existing);
+        });
+
+        call.on('close', function () {
+          removePeer(targetId);
+        });
+
+        call.on('error', function () {
+          removePeer(targetId);
+        });
+
+        function watchIce() {
+          const pc = call.peerConnection;
+          if (!pc) return;
+          pc.addEventListener('iceconnectionstatechange', function () {
+            const s = pc.iceConnectionState;
+            if (s === 'failed' || s === 'closed') {
+              removePeer(targetId);
+            } else if (s === 'disconnected') {
+              if (iceTimers.has(targetId)) clearTimeout(iceTimers.get(targetId));
+              iceTimers.set(targetId, setTimeout(function () {
+                if (pc.iceConnectionState === 'disconnected') removePeer(targetId);
+              }, 3000));
+            } else if (s === 'connected' || s === 'completed') {
+              if (iceTimers.has(targetId)) {
+                clearTimeout(iceTimers.get(targetId));
+                iceTimers.delete(targetId);
+              }
+            }
+          });
+          pc.addEventListener('connectionstatechange', function () {
+            if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+              removePeer(targetId);
+            }
+          });
+        }
+
+        watchIce();
+        setTimeout(watchIce, 300);
+      }
+
+      function cleanupAll(notifyLeave) {
+        if (joinTimeout) {
+          clearTimeout(joinTimeout);
+          joinTimeout = null;
+        }
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+        iceTimers.forEach(function (t) { clearTimeout(t); });
+        iceTimers.clear();
+
+        if (notifyLeave && myPeerId) {
+          if (isHost) {
+            members.forEach(function (m) {
+              if (m.conn && m.conn.open) {
+                try { m.conn.send({ type: 'host-closed' }); } catch (e) {}
+              }
+            });
+          } else if (hostConn && hostConn.open) {
+            try { hostConn.send({ type: 'leave', peerId: myPeerId }); } catch (e) {}
+          }
+        }
+
+        activeCalls.forEach(function (c) { try { c.close(); } catch (e) {} });
+        activeCalls.clear();
+        members.forEach(function (m) { if (m.conn) { try { m.conn.close(); } catch (e) {} } });
+        members.clear();
+        if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
+        if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+        if (localStream) {
+          localStream.getTracks().forEach(function (t) { t.stop(); });
+          localStream = null;
+        }
+
+        participants.clear();
+        videoGrid.innerHTML = '';
+        myPeerId = '';
+      }
+
+      function enterCallScreen() {
+        lobbyScreen.classList.add('hidden');
+        callScreen.classList.remove('hidden');
+        inviteUrlInput.value = inviteUrl;
+        inviteBanner.classList.toggle('hidden', !isHost);
+        reopenInviteBtn.classList.toggle('hidden', isHost);
+
+        elapsedSeconds = 0;
+        callTimerText.textContent = '00:00';
+        timerInterval = setInterval(function () {
+          elapsedSeconds += 1;
+          const m = String(Math.floor(elapsedSeconds / 60)).padStart(2, '0');
+          const s = String(elapsedSeconds % 60).padStart(2, '0');
+          callTimerText.textContent = m + ':' + s;
+        }, 1000);
+      }
+
+      function returnToLobby() {
+        cleanupAll(true);
+        isMuted = false;
+        isCameraOff = false;
+        isConnecting = false;
+        noticeBar.classList.add('hidden');
+        callScreen.classList.add('hidden');
+        lobbyScreen.classList.remove('hidden');
+        updateLobbyUI();
+      }
+
+      async function startCall() {
+        hideError();
+        if (!window.Peer) {
+          showError('PeerJSライブラリの読み込みに失敗しました。ページを再読み込みしてください。');
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showError('このブラウザではカメラ・マイク機能が利用できません。HTTPS環境でお試しください。');
+          return;
+        }
+
+        stopPreviewStream();
+        myName = sanitizeName(nicknameInput.value);
+        isHost = !targetRoomId;
+        isConnecting = true;
+        updateLobbyUI();
+
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+          });
+        } catch (err) {
+          isConnecting = false;
+          updateLobbyUI();
+          showError(mapMediaError(err));
+          return;
+        }
+
+        peer = new window.Peer(undefined, {
+          debug: 1,
+          config: { iceServers: ICE_SERVERS }
+        });
+
+        peer.on('call', function (call) {
+          const callerName = sanitizeName((call.metadata && call.metadata.name) || '参加者');
+          call.answer(localStream);
+          attachCallHandlers(call, callerName);
+        });
+
+        peer.on('error', function (err) {
+          showError(mapPeerError(err && err.type));
+          returnToLobby();
+        });
+
+        if (isHost) {
+          peer.on('open', function (id) {
+            myPeerId = id;
+            isConnecting = false;
+            inviteUrl = window.location.origin + window.location.pathname + '?room=' + encodeURIComponent(id);
+            members.set(id, { peerId: id, name: myName, conn: null });
+            const selfP = {
+              peerId: id,
+              name: myName,
+              stream: localStream,
+              isLocal: true,
+              audioMuted: false,
+              videoOff: false
+            };
+            participants.set(id, selfP);
+            enterCallScreen();
+            renderParticipantTile(selfP);
+          });
+
+          peer.on('connection', function (conn) {
+            conn.on('data', function (msg) {
+              if (!msg || typeof msg !== 'object') return;
+              if (msg.type === 'join') {
+                const gId = msg.peerId || conn.peer;
+                const gName = sanitizeName(msg.name || 'ゲスト');
+                members.set(gId, { peerId: gId, name: gName, conn: conn });
+                const list = [];
+                members.forEach(function (m) {
+                  list.push({ peerId: m.peerId, name: m.name });
+                });
+                conn.send({ type: 'members-list', members: list });
+              } else if (msg.type === 'leave') {
+                removePeer(msg.peerId || conn.peer);
+              } else if (msg.type === 'media-state') {
+                const p = participants.get(msg.peerId);
+                if (p) {
+                  p.audioMuted = !!msg.audioMuted;
+                  p.videoOff = !!msg.videoOff;
+                  renderParticipantTile(p);
+                }
+                members.forEach(function (m) {
+                  if (m.peerId !== msg.peerId && m.conn && m.conn.open) {
+                    try { m.conn.send(msg); } catch (e) {}
+                  }
+                });
+              }
+            });
+            conn.on('close', function () { removePeer(conn.peer); });
+            conn.on('error', function () { removePeer(conn.peer); });
+          });
+        } else {
+          let joined = false;
+          peer.on('open', function (id) {
+            myPeerId = id;
+            inviteUrl = window.location.origin + window.location.pathname + '?room=' + encodeURIComponent(targetRoomId);
+            hostConn = peer.connect(targetRoomId, { reliable: true, metadata: { name: myName } });
+
+            joinTimeout = setTimeout(function () {
+              if (!joined) {
+                showError('ルームへの接続がタイムアウトしました。ホストが既に退出した可能性があります。');
+                returnToLobby();
+              }
+            }, 12000);
+
+            hostConn.on('open', function () {
+              hostConn.send({ type: 'join', peerId: id, name: myName });
+            });
+
+            hostConn.on('data', function (msg) {
+              if (!msg || typeof msg !== 'object') return;
+              if (msg.type === 'members-list') {
+                if (!joined) {
+                  joined = true;
+                  isConnecting = false;
+                  clearTimeout(joinTimeout);
+                  const selfP = {
+                    peerId: id,
+                    name: myName,
+                    stream: localStream,
+                    isLocal: true,
+                    audioMuted: false,
+                    videoOff: false
+                  };
+                  participants.set(id, selfP);
+                  enterCallScreen();
+                  renderParticipantTile(selfP);
+                }
+                (msg.members || []).forEach(function (member) {
+                  if (!member.peerId || member.peerId === id || activeCalls.has(member.peerId)) return;
+                  const call = peer.call(member.peerId, localStream, { metadata: { name: myName } });
+                  attachCallHandlers(call, member.name);
+                });
+              } else if (msg.type === 'member-left') {
+                removePeer(msg.peerId);
+              } else if (msg.type === 'host-closed') {
+                removePeer(targetRoomId);
+                showNotice('ホストが通話を終了しました。');
+              } else if (msg.type === 'media-state') {
+                const p = participants.get(msg.peerId);
+                if (p) {
+                  p.audioMuted = !!msg.audioMuted;
+                  p.videoOff = !!msg.videoOff;
+                  renderParticipantTile(p);
+                }
+              }
+            });
+
+            hostConn.on('close', function () {
+              if (joined) removePeer(targetRoomId);
+            });
+            hostConn.on('error', function () {
+              if (!joined) {
+                showError('ホストへの接続に失敗しました。ルームが存在しない可能性があります。');
+                returnToLobby();
+              }
+            });
+          });
+        }
+      }
+
+      function copyInviteLink(btnEl, labelEl, defaultLabel) {
+        if (!inviteUrl) return;
+        const done = function () {
+          if (labelEl) labelEl.textContent = 'コピー完了';
+          else btnEl.textContent = 'コピー完了';
+          btnEl.classList.add('is-copied');
+          setTimeout(function () {
+            if (labelEl) labelEl.textContent = defaultLabel;
+            else btnEl.textContent = defaultLabel;
+            btnEl.classList.remove('is-copied');
+          }, 2000);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(inviteUrl).then(done).catch(done);
+        } else {
+          inviteUrlInput.select();
+          document.execCommand('copy');
+          done();
+        }
+      }
+
+      nicknameInput.addEventListener('input', updateLobbyUI);
+      errorCloseBtn.addEventListener('click', hideError);
+      noticeCloseBtn.addEventListener('click', function () { noticeBar.classList.add('hidden'); });
+
+      backToHostBtn.addEventListener('click', function () {
+        targetRoomId = null;
+        window.history.replaceState({}, '', window.location.pathname);
+        hideError();
+        updateLobbyUI();
+      });
+
+      previewToggleBtn.addEventListener('click', async function () {
+        hideError();
+        if (previewStream) {
+          stopPreviewStream();
+          return;
+        }
+        try {
+          previewStream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+            audio: false
+          });
+          lobbyPreviewVideo.srcObject = previewStream;
+          lobbyPreviewVideo.classList.remove('hidden');
+          lobbyPreviewPlaceholder.classList.add('hidden');
+          lobbyPreviewVideo.play().catch(function () {});
+          previewToggleBtn.textContent = 'プレビュー停止';
+        } catch (err) {
+          showError(mapMediaError(err));
+        }
+      });
+
+      lobbyForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        startCall();
+      });
+
+      bannerCopyBtn.addEventListener('click', function () {
+        copyInviteLink(bannerCopyBtn, null, 'URLをコピー');
+      });
+      footerCopyBtn.addEventListener('click', function () {
+        copyInviteLink(footerCopyBtn, footerCopyLabel, '招待URLをコピー');
+      });
+      bannerCloseBtn.addEventListener('click', function () {
+        inviteBanner.classList.add('hidden');
+        reopenInviteBtn.classList.remove('hidden');
+      });
+      reopenInviteBtn.addEventListener('click', function () {
+        inviteBanner.classList.remove('hidden');
+        reopenInviteBtn.classList.add('hidden');
+      });
+
+      muteBtn.addEventListener('click', function () {
+        isMuted = !isMuted;
+        if (localStream) {
+          localStream.getAudioTracks().forEach(function (t) { t.enabled = !isMuted; });
+        }
+        muteBtn.setAttribute('aria-pressed', String(isMuted));
+        muteBtn.classList.toggle('is-active-danger', isMuted);
+        muteBtnLabel.textContent = isMuted ? 'ミュート解除' : 'ミュート';
+        const me = participants.get(myPeerId);
+        if (me) {
+          me.audioMuted = isMuted;
+          renderParticipantTile(me);
+        }
+        const msg = { type: 'media-state', peerId: myPeerId, audioMuted: isMuted, videoOff: isCameraOff };
+        if (isHost) {
+          members.forEach(function (m) { if (m.conn && m.conn.open) try { m.conn.send(msg); } catch (e) {} });
+        } else if (hostConn && hostConn.open) {
+          try { hostConn.send(msg); } catch (e) {}
+        }
+      });
+
+      cameraBtn.addEventListener('click', function () {
+        isCameraOff = !isCameraOff;
+        if (localStream) {
+          localStream.getVideoTracks().forEach(function (t) { t.enabled = !isCameraOff; });
+        }
+        cameraBtn.setAttribute('aria-pressed', String(isCameraOff));
+        cameraBtn.classList.toggle('is-active-danger', isCameraOff);
+        cameraBtnLabel.textContent = isCameraOff ? 'カメラON' : 'カメラOFF';
+        const me = participants.get(myPeerId);
+        if (me) {
+          me.videoOff = isCameraOff;
+          renderParticipantTile(me);
+        }
+        const msg = { type: 'media-state', peerId: myPeerId, audioMuted: isMuted, videoOff: isCameraOff };
+        if (isHost) {
+          members.forEach(function (m) { if (m.conn && m.conn.open) try { m.conn.send(msg); } catch (e) {} });
+        } else if (hostConn && hostConn.open) {
+          try { hostConn.send(msg); } catch (e) {}
+        }
+      });
+
+      leaveBtn.addEventListener('click', returnToLobby);
+      window.addEventListener('resize', updateGridLayout);
+      window.addEventListener('beforeunload', function () { cleanupAll(true); });
+      window.addEventListener('pagehide', function () { cleanupAll(true); });
+
+      updateLobbyUI();
+    })();
+  </script>
+</body>
+</html>
